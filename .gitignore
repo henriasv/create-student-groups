@@ -1,0 +1,16 @@
+# System
+.DS_Store
+__pycache__/
+*.pyc
+
+# Data (Sensitive HON1000 data)
+hon1000.csv
+hon1000_filtered.csv
+pasted_from_fagpersonweb.txt
+groups.txt
+*.csv
+*.txt
+
+# Scripts (Local helpers)
+filter_students.py
+analysis/
