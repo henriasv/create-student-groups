@@ -1,6 +1,6 @@
 // Simple PRNG for deterministic shuffles
 function mulberry32(a) {
-  return function() {
+  return function () {
     a |= 0; a = a + 0x6D2B79F5 | 0;
     let t = Math.imul(a ^ a >>> 15, 1 | a);
     t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
@@ -12,12 +12,12 @@ function mulberry32(a) {
 function getProgramColors(programs) {
   // ColorBrewer qualitative palette - colorblind safe
   const colors = [
-    '#E69F00', '#56B4E9', '#009E73', '#F0E442', '#0072B2', 
-    '#D55E00', '#CC79A7', '#999999', '#E69F00', '#56B4E9', 
-    '#009E73', '#F0E442', '#0072B2', '#D55E00', '#CC79A7', 
+    '#E69F00', '#56B4E9', '#009E73', '#F0E442', '#0072B2',
+    '#D55E00', '#CC79A7', '#999999', '#E69F00', '#56B4E9',
+    '#009E73', '#F0E442', '#0072B2', '#D55E00', '#CC79A7',
     '#999999', '#E69F00', '#56B4E9', '#009E73', '#F0E442'
   ];
-  
+
   const programColors = {};
   programs.forEach((program, index) => {
     programColors[program] = colors[index % colors.length];
@@ -37,25 +37,33 @@ function parseCSV(text) {
   if (lines.length === 0) throw new Error('CSV is empty');
   const headerRaw = lines[0].split(',');
   const header = headerRaw.map(s => s.trim().toLowerCase());
-  const nameAliases = new Set(['name','student','student_name','student name']);
-  const programAliases = new Set(['program','programme','study_program','study programme','studyprogram','major']);
+  const nameAliases = new Set(['name', 'student', 'student_name', 'student name']);
+  const programAliases = new Set(['program', 'programme', 'study_program', 'study programme', 'studyprogram', 'major']);
   let nameIdx = -1, progIdx = -1;
   for (let i = 0; i < header.length; i++) {
     if (nameAliases.has(header[i])) nameIdx = i;
     if (programAliases.has(header[i])) progIdx = i;
   }
+
+  let startIndex = 1;
+
   // Fallback: if exactly two columns and unknown headers, assume order: name, program
+  // And assume the first line is actually data (headerless CSV)
   if (nameIdx === -1 || progIdx === -1) {
     if (header.length >= 2) {
       nameIdx = 0;
       progIdx = 1;
+      startIndex = 0;
     } else {
       throw new Error("Missing 'name' or 'program' header");
     }
   }
+
   const students = [];
-  for (let i = 1; i < lines.length; i++) {
+  for (let i = startIndex; i < lines.length; i++) {
     const row = lines[i].split(',');
+    // Handle potential quoting or simpler split - existing logic was simple split
+    // For consistency with existing code's simple split:
     const name = (row[nameIdx] || '').trim();
     const program = (row[progIdx] || '').trim();
     if (!name || !program) continue;
@@ -63,6 +71,21 @@ function parseCSV(text) {
   }
   if (students.length === 0) throw new Error('No students found in CSV');
   return students;
+}
+
+// Compute feasibility of full program coverage for a given group size
+function coverageFeasibility(students, desiredSize) {
+  const totalStudents = students.length;
+  if (totalStudents === 0 || desiredSize <= 0) return null;
+  const counts = {};
+  for (const s of students) counts[s.program] = (counts[s.program] || 0) + 1;
+  const programCounts = Object.values(counts).filter(c => c > 0);
+  if (programCounts.length === 0) return null;
+  const minProgramCount = Math.min(...programCounts);
+  const numGroups = Math.max(1, Math.ceil(totalStudents / desiredSize));
+  const feasible = minProgramCount >= numGroups;
+  const recommendedMinSize = Math.max(1, Math.ceil(totalStudents / Math.max(1, minProgramCount)));
+  return { totalStudents, numGroups, minProgramCount, feasible, recommendedMinSize };
 }
 
 function groupStudents(students, groupSize, seed) {
@@ -82,7 +105,7 @@ function groupStudents(students, groupSize, seed) {
   for (const p of programs) shuffleInPlace(programMap.get(p), rng);
 
   const numGroups = Math.ceil(total / groupSize);
-  
+
   // Check which programs have enough students for all groups
   const programsWithEnough = [];
   const programsWithShortage = [];
@@ -137,8 +160,8 @@ function groupStudents(students, groupSize, seed) {
   const groupsWithWarnings = groups.map((students, i) => {
     const presentPrograms = new Set(students.map(s => s.program));
     const missingPrograms = programs.filter(p => !presentPrograms.has(p));
-    return { 
-      index: i + 1, 
+    return {
+      index: i + 1,
       students,
       missingPrograms: missingPrograms.length > 0 ? missingPrograms : null
     };
@@ -231,7 +254,7 @@ function reshuffleRespectingLocksToGroupSize(groups, programs, groupSize, seed) 
   for (const s of unlockedPool) counts[s.program] = (counts[s.program] || 0) + 1;
 
   const numPrograms = programs.length;
-  
+
   // Check which programs have enough students for all groups
   const programsWithEnough = [];
   const programsWithShortage = [];
@@ -310,8 +333,8 @@ function reshuffleRespectingLocksToGroupSize(groups, programs, groupSize, seed) 
   const groupsWithWarnings = result.map((students, i) => {
     const presentPrograms = new Set(students.map(s => s.program));
     const missingPrograms = programs.filter(p => !presentPrograms.has(p));
-    return { 
-      index: i + 1, 
+    return {
+      index: i + 1,
       students,
       missingPrograms: missingPrograms.length > 0 ? missingPrograms : null
     };
@@ -331,6 +354,7 @@ const els = {
   placeholder: document.getElementById('placeholder'),
   exportCsv: document.getElementById('export-csv'),
   exportMd: document.getElementById('export-md'),
+  printBtn: document.getElementById('print-btn'),
   studentView: document.getElementById('student-view'),
   theme: document.getElementById('theme'),
   incSize: document.getElementById('inc-size'),
@@ -358,6 +382,7 @@ state.groupSize = parseInt(els.groupSize.value || '4', 10) || 0;
 function enableControls(enabled) {
   els.exportCsv.disabled = !enabled;
   els.exportMd.disabled = !enabled;
+  els.printBtn.disabled = !enabled;
   els.studentView.disabled = !enabled;
   // Keep steppers usable pre-generation so users can set size first
 }
@@ -366,7 +391,7 @@ function renderGroups(groups) {
   if (els.placeholder) els.placeholder.remove();
   els.groups.innerHTML = '';
   const names = themedGroupNames(groups.length, state.theme);
-  
+
   // Generate colors for each unique program (including absent students)
   const uniquePrograms = [...new Set([
     ...groups.flatMap(g => g.students.map(s => s.program)),
@@ -374,7 +399,7 @@ function renderGroups(groups) {
   ])];
   const programColors = getProgramColors(uniquePrograms);
   lastProgramColors = programColors;
-  
+
   // Set minHeight to match sidebar to reduce jump; will expand if content exceeds
   const sidebar = document.querySelector('.sidebar');
   const shell = document.getElementById('groups-shell');
@@ -386,7 +411,7 @@ function renderGroups(groups) {
     const section = document.createElement('section');
     section.className = 'group';
     section.dataset.groupIndex = String(g.index);
-    
+
     // Add warning for missing programs
     const warningHtml = g.missingPrograms ? `
       <div class="group-warning">
@@ -394,7 +419,7 @@ function renderGroups(groups) {
         Missing: ${g.missingPrograms.join(', ')}
       </div>
     ` : '';
-    
+
     section.innerHTML = `
       <header>
         <h2>${names[g.index - 1] || `Group ${g.index}`}</h2>
@@ -505,7 +530,7 @@ function bindDnD() {
         const program = dragged.dataset.program;
         // Remove from absent state and DOM node
         state.absentStudents = state.absentStudents.filter(s => !(s.name === name && s.program === program));
-        try { dragged.remove(); } catch (_) {}
+        try { dragged.remove(); } catch (_) { }
         // Ensure no duplicates in groups
         removeStudentFromGroups(name, program);
         // Create proper group LI
@@ -660,7 +685,7 @@ function showGroupBanner(message, kind = 'error') {
     void li.offsetWidth; // reflow to restart animation
     li.classList.add('flash-bump');
   }
-  try { flash.scrollIntoView({ behavior: 'smooth', block: 'end' }); } catch (_) {}
+  try { flash.scrollIntoView({ behavior: 'smooth', block: 'end' }); } catch (_) { }
   if (groupFlashTimer) clearTimeout(groupFlashTimer);
   groupFlashTimer = setTimeout(() => {
     if (!flash.parentNode) return;
@@ -744,18 +769,18 @@ function exportCSV(groups) {
 function themedGroupNames(numGroups, theme) {
   const lists = {
     numeric: Array.from({ length: numGroups }, (_, i) => `Group ${i + 1}`),
-    greek: ['Alpha','Beta','Gamma','Delta','Epsilon','Zeta','Eta','Theta','Iota','Kappa','Lambda','Mu','Nu','Xi','Omicron','Pi','Rho','Sigma','Tau','Upsilon','Phi','Chi','Psi','Omega'],
-    colors: ['Red','Blue','Green','Yellow','Purple','Orange','Teal','Cyan','Magenta','Lime','Indigo','Violet','Amber','Rose','Emerald','Sapphire','Ruby','Topaz'],
-    animals: ['Lion','Tiger','Bear','Wolf','Eagle','Falcon','Dolphin','Fox','Owl','Hawk','Panther','Cheetah','Bison','Moose','Koala','Penguin','Otter','Orca'],
-    planets: ['Mercury','Venus','Earth','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto'],
-    norse: ['Odin','Thor','Freya','Loki','Baldr','Frigg','Heimdall','Tyr','Njord','Sif','Skadi','Bragi'],
-    mathematicians: ['Gauss','Noether','Euler','Riemann','Hilbert','Poincaré','Cantor','Ramanujan','Hypatia','Archimedes','Cauchy','Fourier','Fermat','Galois','Lagrange'],
-    physicists: ['Newton','Einstein','Curie','Feynman','Hawking','Maxwell','Faraday','Bohr','Heisenberg','Schrödinger','Dirac','Planck','Galileo','Kepler'],
-    chemists: ['Lavoisier','Mendeleev','Dalton','Avogadro','Pauling','Kekulé','Haber','Curie','Bunsen','Priestley','Boyle','Berzelius'],
-    biologists: ['Darwin','Mendel','Pasteur','Linnaeus','Haeckel','Goodall','Franklin','Watson','Crick','Huxley','Monod','Margulis'],
-    philosophers: ['Plato','Aristotle','Kant','Hume','Nietzsche','Descartes','Spinoza','Kierkegaard','Wittgenstein','Confucius','Socrates','Heidegger'],
-    computerscience: ['Turing','Shannon','von Neumann','Knuth','Dijkstra','Hopper','Berners-Lee','Lamport','Ritchie','Torvalds','Kay','Backus'],
-    constellations: ['Orion','Lyra','Cygnus','Andromeda','Cassiopeia','Draco','Aquila','Pegasus','Phoenix','Ursa Major','Ursa Minor','Perseus'],
+    greek: ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa', 'Lambda', 'Mu', 'Nu', 'Xi', 'Omicron', 'Pi', 'Rho', 'Sigma', 'Tau', 'Upsilon', 'Phi', 'Chi', 'Psi', 'Omega'],
+    colors: ['Red', 'Blue', 'Green', 'Yellow', 'Purple', 'Orange', 'Teal', 'Cyan', 'Magenta', 'Lime', 'Indigo', 'Violet', 'Amber', 'Rose', 'Emerald', 'Sapphire', 'Ruby', 'Topaz'],
+    animals: ['Lion', 'Tiger', 'Bear', 'Wolf', 'Eagle', 'Falcon', 'Dolphin', 'Fox', 'Owl', 'Hawk', 'Panther', 'Cheetah', 'Bison', 'Moose', 'Koala', 'Penguin', 'Otter', 'Orca'],
+    planets: ['Mercury', 'Venus', 'Earth', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'],
+    norse: ['Odin', 'Thor', 'Freya', 'Loki', 'Baldr', 'Frigg', 'Heimdall', 'Tyr', 'Njord', 'Sif', 'Skadi', 'Bragi'],
+    mathematicians: ['Gauss', 'Noether', 'Euler', 'Riemann', 'Hilbert', 'Poincaré', 'Cantor', 'Ramanujan', 'Hypatia', 'Archimedes', 'Cauchy', 'Fourier', 'Fermat', 'Galois', 'Lagrange'],
+    physicists: ['Newton', 'Einstein', 'Curie', 'Feynman', 'Hawking', 'Maxwell', 'Faraday', 'Bohr', 'Heisenberg', 'Schrödinger', 'Dirac', 'Planck', 'Galileo', 'Kepler'],
+    chemists: ['Lavoisier', 'Mendeleev', 'Dalton', 'Avogadro', 'Pauling', 'Kekulé', 'Haber', 'Curie', 'Bunsen', 'Priestley', 'Boyle', 'Berzelius'],
+    biologists: ['Darwin', 'Mendel', 'Pasteur', 'Linnaeus', 'Haeckel', 'Goodall', 'Franklin', 'Watson', 'Crick', 'Huxley', 'Monod', 'Margulis'],
+    philosophers: ['Plato', 'Aristotle', 'Kant', 'Hume', 'Nietzsche', 'Descartes', 'Spinoza', 'Kierkegaard', 'Wittgenstein', 'Confucius', 'Socrates', 'Heidegger'],
+    computerscience: ['Turing', 'Shannon', 'von Neumann', 'Knuth', 'Dijkstra', 'Hopper', 'Berners-Lee', 'Lamport', 'Ritchie', 'Torvalds', 'Kay', 'Backus'],
+    constellations: ['Orion', 'Lyra', 'Cygnus', 'Andromeda', 'Cassiopeia', 'Draco', 'Aquila', 'Pegasus', 'Phoenix', 'Ursa Major', 'Ursa Minor', 'Perseus'],
   };
   const list = lists[theme] || lists.numeric;
   const names = [];
@@ -798,14 +823,14 @@ function exportMarkdown(groups, theme) {
 
 function openStudentView(groups, theme) {
   const names = themedGroupNames(groups.length, theme);
-  
+
   // Generate colors for each unique program
   const uniquePrograms = [...new Set([
     ...groups.flatMap(g => g.students.map(s => s.program)),
     ...state.absentStudents.map(s => s.program)
   ])];
   const programColors = getProgramColors(uniquePrograms);
-  
+
   // Create clean HTML for student view
   const html = `
 <!DOCTYPE html>
@@ -914,14 +939,14 @@ function openStudentView(groups, theme) {
         </div>
         <div class="groups-grid">
             ${groups.map((g, i) => {
-                const warningHtml = g.missingPrograms ? `
+    const warningHtml = g.missingPrograms ? `
                     <div class="group-warning">
                         <span class="warning-icon">⚠️</span>
                         Missing: ${g.missingPrograms.join(', ')}
                     </div>
                 ` : '';
-                
-                return `
+
+    return `
                     <div class="group">
                         <div class="group-header">
                             <h2>${names[i]}</h2>
@@ -929,23 +954,23 @@ function openStudentView(groups, theme) {
                         ${warningHtml}
                         <ul class="student-list">
                             ${g.students.map(s => {
-                                const programColor = programColors[s.program] || '#666';
-                                return `
+      const programColor = programColors[s.program] || '#666';
+      return `
                                     <li class="student">
                                         <span class="student-name">${s.name}</span>
                                         <span class="program-tag" style="background-color: ${programColor}">${s.program}</span>
                                     </li>
                                 `;
-                            }).join('')}
+    }).join('')}
                         </ul>
                     </div>
                 `;
-            }).join('')}
+  }).join('')}
         </div>
     </div>
 </body>
 </html>`;
-  
+
   // Open in new tab
   const blob = new Blob([html], { type: 'text/html' });
   const url = URL.createObjectURL(blob);
@@ -979,6 +1004,14 @@ els.setupForm.addEventListener('submit', async (e) => {
       // Guard: do not allow resizing that would move locked students
       const payload = currentPayload();
       const desired = desiredGroupSize;
+      // Warn if desired size is likely to cause missing programs based on available students
+      try {
+        const presentStudents = payload.groups.flatMap(g => g.students.map(s => ({ name: s.name, program: s.program })));
+        const feas = coverageFeasibility(presentStudents, desired);
+        if (feas && !feas.feasible) {
+          showGroupBanner(`Warning: With group size ${desired}, there will be ${feas.numGroups} groups but the smallest program has only ${feas.minProgramCount} students. Some groups may miss that program. For full coverage, use size ≥ ${feas.recommendedMinSize}.`, 'warning');
+        }
+      } catch (_) { }
       // 1) Any group with more locked than desired size
       const violatingByCount = payload.groups
         .map((g, i) => ({ index: i + 1, locked: g.students.filter(s => s.locked).length }))
@@ -1021,6 +1054,13 @@ els.setupForm.addEventListener('submit', async (e) => {
     const studentsAll = parseCSV(text);
     // Filter out previously marked absent if they exist in this CSV
     const students = studentsAll.filter(s => !state.absentStudents.some(a => a.name === s.name && a.program === s.program));
+    // Warn if desired size is likely to cause missing programs
+    try {
+      const feas = coverageFeasibility(students, desiredGroupSize);
+      if (feas && !feas.feasible) {
+        showGroupBanner(`Warning: With group size ${desiredGroupSize}, there will be ${feas.numGroups} groups but the smallest program has only ${feas.minProgramCount} students. Some groups may miss that program. For full coverage, use size ≥ ${feas.recommendedMinSize}.`, 'warning');
+      }
+    } catch (_) { }
     const result = groupStudents(students, desiredGroupSize, seed);
     state.programs = result.programs;
     state.groupSize = result.groupSize;
@@ -1158,13 +1198,13 @@ const SHOW_IN_DROPDOWN = 5;
 function saveClassList(className, content) {
   try {
     const history = getClassHistory();
-    
+
     // Remove if class with same name already exists
     const existingIndex = history.findIndex(item => item.name === className);
     if (existingIndex !== -1) {
       history.splice(existingIndex, 1);
     }
-    
+
     // Add new class to beginning
     history.unshift({
       name: className,
@@ -1173,12 +1213,12 @@ function saveClassList(className, content) {
       size: content.length,
       lastGroups: null // Will be updated when groups are generated
     });
-    
+
     // Keep only the most recent classes
     if (history.length > MAX_HISTORY_SIZE) {
       history.splice(MAX_HISTORY_SIZE);
     }
-    
+
     localStorage.setItem(CLASS_HISTORY_KEY, JSON.stringify(history));
   } catch (err) {
     console.warn('Could not save class to history:', err);
@@ -1216,10 +1256,10 @@ function loadClassFromHistory(className) {
 
 function createClassHistoryList() {
   const history = getClassHistory();
-  
+
   const container = document.createElement('div');
   container.className = 'saved-classes';
-  
+
   if (history.length === 0) {
     // Show example class when no saved classes exist
     container.innerHTML = `
@@ -1257,7 +1297,7 @@ function createClassHistoryList() {
       </div>
     `;
   }
-  
+
   return container;
 }
 
@@ -1285,14 +1325,14 @@ function applyLoadedClassData(classData) {
   }
 }
 
-window.loadClassFromList = function(className) {
+window.loadClassFromList = function (className) {
   const history = getClassHistory();
   const classData = history.find(item => item.name === className);
   applyLoadedClassData(classData);
 };
 
 // Global function for deleting a class
-window.deleteClass = function(className) {
+window.deleteClass = function (className) {
   if (confirm(`Are you sure you want to delete the class "${className}"?`)) {
     const history = getClassHistory();
     const updatedHistory = history.filter(item => item.name !== className);
@@ -1302,7 +1342,7 @@ window.deleteClass = function(className) {
 };
 
 // Global function for loading example class
-window.loadExampleClass = function() {
+window.loadExampleClass = function () {
   const exampleCSV = `name,program
 Alice,Computer Science
 Bob,Mathematics
@@ -1319,7 +1359,7 @@ Liam,Physics
 Mona,Computer Science
 Nils,Mathematics
 Ola,Physics`;
-  
+
   if (els.csvText) {
     els.csvText.value = exampleCSV;
   }
@@ -1354,7 +1394,7 @@ function showAllClassesModal(history) {
 }
 
 // Global function for modal class loading
-window.loadClassFromModal = function(className) {
+window.loadClassFromModal = function (className) {
   const history = getClassHistory();
   const classData = history.find(item => item.name === className);
   applyLoadedClassData(classData);
@@ -1365,7 +1405,7 @@ function updateClassHistoryUI() {
   const mount = document.getElementById('saved-classes-mount');
   if (!mount) return;
   mount.innerHTML = '';
-  
+
   // Add new history list if there are classes
   const historyList = createClassHistoryList();
   if (historyList) {
@@ -1415,42 +1455,174 @@ if (els.csvText) {
     e.preventDefault();
     e.stopPropagation();
     els.csvText.classList.remove('drag-over');
-    
+
     const files = e.dataTransfer.files;
     if (files.length > 0) {
       const file = files[0];
       if (file.type === 'text/csv' || file.name.endsWith('.csv')) {
-        try {
-          const text = await file.text();
-          els.csvText.value = text;
-        } catch (err) {
-          console.error('Error reading dropped file:', err);
-        }
+        const text = await file.text();
+        els.csvText.value = text;
+        showGroupBanner('CSV loaded from drop', 'success');
       } else {
-        alert('Please drop a CSV file');
+        showGroupBanner('Please drop a CSV file');
       }
     }
   });
+}
+
+// Download PDF button
+if (els.printBtn) {
+  els.printBtn.addEventListener('click', () => {
+    generatePDF();
+  });
+}
+
+function generatePDF() {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+
+  // -- Config --
+  const pageWidth = 210;
+  const pageHeight = 297;
+  const margin = 15;
+  const colGap = 10;
+  const colWidth = (pageWidth - (2 * margin) - colGap) / 2;
+  const lineHeight = 6; // slightly tighter for tables
+  const rowPadding = 1.5;
+  const tableHeadHeight = 7;
+
+  // -- Helper: Draw Table for a Group --
+  // Returns height used
+  function drawGroupTable(doc, x, y, title, students) {
+    let currentY = y;
+
+    // Group Title
+    doc.setFont("times", "bold");
+    doc.setFontSize(12);
+    doc.text(title, x, currentY);
+    currentY += 2;
+
+    // Table Header
+    doc.setLineWidth(0.1);
+    doc.line(x, currentY, x + colWidth, currentY); // Top line
+    currentY += 5;
+    doc.setFontSize(10);
+    doc.setFont("times", "bold");
+    doc.text("Student", x + 2, currentY);
+    doc.text("Program", x + colWidth - 2, currentY, { align: "right" });
+    currentY += 2;
+    doc.line(x, currentY - 5 + tableHeadHeight, x + colWidth, currentY - 5 + tableHeadHeight); // Mid line (below header)
+
+    // Rows
+    doc.setFont("times", "normal");
+    currentY += 1; // spacing after line
+
+    for (const s of students) {
+      currentY += lineHeight;
+      doc.text(s.name, x + 2, currentY - rowPadding);
+      // Truncate program if too long? usually fine
+      const prog = s.program.length > 20 ? s.program.substring(0, 18) + '...' : s.program;
+      doc.text(prog, x + colWidth - 2, currentY - rowPadding, { align: "right" });
+    }
+
+    // Bottom line
+    currentY += 2;
+    doc.line(x, currentY, x + colWidth, currentY);
+
+    // Return total height used (including some bottom margin)
+    return (currentY - y) + 8;
+  }
+
+  // -- Setup Document --
+  doc.setFont("times", "normal");
+
+  // Title
+  doc.setFontSize(18);
+  doc.setFont("times", "bold");
+  doc.text("Student Groups", pageWidth / 2, 20, { align: "center" });
+
+  // Date/Class
+  doc.setFontSize(11);
+  doc.setFont("times", "normal");
+  const dateStr = new Date().toLocaleDateString();
+  const className = els.className.value.trim();
+  const subtitle = className ? `${className} - ${dateStr}` : dateStr;
+  doc.text(subtitle, pageWidth / 2, 27, { align: "center" });
+
+  // -- Layout Logic (Masonry) --
+  const startY = 35;
+  let colY = [startY, startY]; // Y positions for Left and Right columns
+
+  const payload = currentPayload();
+  const groups = payload.groups;
+  const absent = payload.absent;
+  const groupNames = themedGroupNames(groups.length, state.theme);
+
+  // Combine all items to draw: groups + absent block
+  const items = groups.map((g, i) => ({
+    title: groupNames[g.index - 1] || `Group ${g.index}`,
+    students: g.students,
+    type: 'group'
+  }));
+
+  if (absent.length > 0) {
+    items.push({
+      title: "Absent Students",
+      students: absent,
+      type: 'absent'
+    });
+  }
+
+  for (const item of items) {
+    // Determine target column (shortest one)
+    const colIndex = colY[0] <= colY[1] ? 0 : 1;
+    const x = margin + (colIndex * (colWidth + colGap));
+    const y = colY[colIndex];
+
+    // Calculate expected height
+    // Header (2) + TableHead (7) + Rows + Bottom (2) + Spacing (8)
+    const tableHeight = 2 + 7 + (item.students.length * lineHeight) + 2 + 8;
+
+    // Check Page Break
+    if (y + tableHeight > pageHeight - margin) {
+      // Add page
+      doc.addPage();
+      colY = [margin, margin]; // Reset both columns to top margin
+      // Re-evaluate target (now 0)
+      const newColIndex = 0;
+      const newX = margin + (newColIndex * (colWidth + colGap));
+      const newY = colY[newColIndex];
+
+      const usedH = drawGroupTable(doc, newX, newY, item.title, item.students);
+      colY[newColIndex] += usedH;
+    } else {
+      // Draw in current spot
+      const usedH = drawGroupTable(doc, x, y, item.title, item.students);
+      colY[colIndex] += usedH;
+    }
+  }
+
+  doc.save("groups.pdf");
 }
 
 // Function to save class (shared between button click and Enter key)
 function saveClass() {
   const className = els.className ? els.className.value.trim() : '';
   const content = els.csvText ? els.csvText.value.trim() : '';
-  
+
   if (!className) {
     alert('Please enter a class name');
     return;
   }
-  
+
   if (!content) {
     alert('Please enter CSV data to save');
     return;
   }
-  
+
   // Save the class with current groups if they exist
   saveClassList(className, content);
-  
+
   // If groups exist in the DOM, save the current DOM state (includes locks/manual and absent)
   const payload = currentPayload();
   if (payload.groups && payload.groups.length > 0) {
@@ -1464,15 +1636,15 @@ function saveClass() {
         history[idx].absent = state.absentStudents.slice();
         localStorage.setItem(CLASS_HISTORY_KEY, JSON.stringify(history));
       }
-    } catch (_) {}
+    } catch (_) { }
     updateClassWithGroups(className, dataToSave);
   }
-  
+
   updateClassHistoryUI();
-  
+
   // Keep the class name in the input field for easy re-saving
   // Don't clear the class name input
-  
+
   // Show confirmation
   alert(`Class "${className}" saved successfully!`);
 }
